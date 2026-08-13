@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>छुक छुक एक्सप्रेस</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Yatra+One&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!--
+  ============================================================
+  LIVE VISITOR COUNT — real, not simulated.
+  This needs a free Firebase project (Spark plan = $0 forever
+  for this scale). Takes ~3 minutes:
+    1. https://console.firebase.google.com -> Add project (free, no card)
+    2. Build -> Realtime Database -> Create database -> start in test mode
+    3. Project settings (gear icon) -> your apps -> Web app -> copy the config
+    4. Paste it into FIREBASE_CONFIG in the <script> below
+    5. In Realtime Database -> Rules, use:
+       {
+         "rules": {
+           "onlineUsers": { ".read": true, ".write": true }
+         }
+       }
+  Until you paste a real config, the counter honestly shows
+  "-" instead of a fake number.
+  ============================================================
+-->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<style>
+  :root{
+    --cream:#F8EEDA;
+    --dock:#231A15;
+    --dock2:#2E2119;
+    --brass:#D9A653;
+    --brass-bright:#F0C271;
+    --red:#B4402A;
+    --line: rgba(248,238,218,0.16);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;background:#1c120c;color:var(--cream);font-family:'Poppins',sans-serif;overflow:hidden;}
+  @media (prefers-reduced-motion: reduce){ *{animation-duration:0.001s !important; transition-duration:0.001s !important;} }
+
+  .stage{position:relative;width:100vw;height:100vh;overflow:hidden;}
+
+  /* ---------- BACKGROUND PHOTO ---------- */
+  .scene{position:absolute;inset:0;z-index:0;background:#1c120c;}
+  .scene img{width:100%;height:100%;object-fit:cover;object-position:center 40%;display:block;}
+  .scene .grade{
+    position:absolute;inset:0;
+    background:
+      linear-gradient(to top, rgba(20,8,4,0.85) 0%, rgba(20,8,4,0.15) 34%, rgba(20,8,4,0.05) 55%, rgba(20,8,4,0.35) 100%),
+      linear-gradient(160deg, rgba(180,64,42,0.22), rgba(20,8,4,0) 55%);
+    mix-blend-mode:multiply;
+    pointer-events:none;
+  }
+  .scene .warmwash{
+    position:absolute;inset:0;
+    background:radial-gradient(ellipse at 30% 20%, rgba(240,194,113,0.16), transparent 60%);
+    pointer-events:none;
+  }
+
+  /* ---------- HUD ---------- */
+  .hud{position:absolute;top:0;left:0;right:0;z-index:5;display:flex;justify-content:space-between;align-items:flex-start;padding:22px 26px;}
+  .pill{background:var(--dock);border:1px solid var(--line);border-radius:20px;padding:8px 16px;font-size:14px;letter-spacing:.5px;box-shadow:0 6px 18px rgba(0,0,0,.3);display:flex;align-items:center;gap:8px;color:var(--cream);}
+  .dot{width:7px;height:7px;border-radius:50%;background:#5FBE7C;box-shadow:0 0 6px #5FBE7C;animation:pulse 2s ease-in-out infinite;flex-shrink:0;}
+  .dot.off{background:#7a7268;box-shadow:none;animation:none;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  .gear{background:var(--dock);border:1px solid var(--line);color:var(--cream);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.3);}
+  .gear:hover{color:var(--brass-bright);}
+  .hud-right{display:flex;align-items:center;gap:10px;}
+
+  /* ---------- HERO TEXT ---------- */
+  .hero{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 20px;pointer-events:none;}
+  .hero h1{font-family:'Yatra One',cursive;font-size:clamp(54px,10vw,128px);margin:0;line-height:1.05;color:var(--cream);text-shadow:0 8px 26px rgba(20,8,4,.6);}
+
+  /* ---------- MUSIC BOX (DOCK) ---------- */
+  .dock{
+    position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:10;
+    width:min(560px,92vw);background:linear-gradient(180deg,var(--dock2),var(--dock));
+    border:1px solid var(--line);border-radius:60px;box-shadow:0 16px 40px rgba(0,0,0,.4);
+    padding:10px 14px;display:flex;align-items:center;gap:12px;
+  }
+  .wheel{
+    width:44px;height:44px;border-radius:50%;flex-shrink:0;
+    background:radial-gradient(circle at 35% 30%, #4a3524, #201812 70%);
+    border:3px solid var(--brass);position:relative;
+  }
+  .wheel::before{content:"";position:absolute;inset:13px;border-radius:50%;background:var(--brass);}
+  .wheel.spin{animation:spin 2.2s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  .track-meta{flex:1;min-width:0;}
+  .track-title{font-size:14px;font-weight:600;color:var(--cream);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .track-sub{font-size:11px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+  .icon-btn{
+    background:none;border:none;color:var(--cream);cursor:pointer;padding:6px;
+    display:flex;align-items:center;justify-content:center;opacity:.85;transition:opacity .15s, color .15s, transform .1s;
+    flex-shrink:0;
+  }
+  .icon-btn:hover{opacity:1;color:var(--brass-bright);}
+  .icon-btn:active{transform:scale(0.9);}
+  .icon-btn.big{background:var(--cream);color:var(--dock);border-radius:50%;width:38px;height:38px;opacity:1;}
+  .icon-btn.big:hover{background:var(--brass-bright);color:var(--dock);}
+  .icon-btn.horn{color:var(--brass-bright);}
+  .icon-btn.horn:hover{color:#fff;}
+
+  .vol-wrap{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+  .vol-wrap input[type=range]{width:64px;accent-color:var(--brass);}
+
+  /* ---------- SETTINGS MODAL ---------- */
+  .modal-backdrop{position:absolute;inset:0;background:rgba(20,10,6,.7);z-index:30;display:none;align-items:center;justify-content:center;}
+  .modal-backdrop.open{display:flex;}
+  .modal{background:var(--dock);border:1px solid var(--line);border-radius:14px;padding:26px;width:min(420px,88vw);box-shadow:0 20px 50px rgba(0,0,0,.5);}
+  .modal h3{margin:0 0 6px;font-family:'Yatra One',cursive;font-size:26px;color:var(--brass-bright);}
+  .modal p{font-size:12px;opacity:.65;line-height:1.5;margin:0 0 14px;}
+  .modal input{width:100%;background:#181210;border:1px solid var(--line);color:var(--cream);border-radius:8px;padding:10px 12px;font-size:12px;margin-bottom:12px;}
+  .modal-actions{display:flex;justify-content:flex-end;gap:10px;}
+  .modal-actions button{font-size:14px;border:none;border-radius:20px;padding:9px 18px;cursor:pointer;font-weight:600;}
+  .modal-actions .cancel{background:transparent;color:var(--cream);opacity:.6;}
+  .modal-actions .save{background:var(--brass);color:#201812;}
+  .modal-actions .save:hover{background:var(--brass-bright);}
+  .modal-msg{font-size:11px;color:#e08a6a;min-height:14px;margin-top:-4px;margin-bottom:8px;}
+
+  #yt-slot{position:fixed;left:-9999px;top:-9999px;width:200px;height:113px;}
+
+  @media (max-width:640px){
+    .vol-wrap{display:none;}
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+
+  <!-- BACKGROUND PHOTO: user's own photo of the Glenfinnan Viaduct steam train -->
+  <div class="scene">
+    <img id="bgPhoto"
+         src="glenfinnan-viaduct.png"
+         alt="">
+    <div class="warmwash"></div>
+    <div class="grade"></div>
+  </div>
+
+  <!-- HUD -->
+  <div class="hud">
+    <div class="pill" id="clockPill">--:--</div>
+    <div class="hud-right">
+      <div class="pill"><span class="dot" id="liveDot"></span><span id="onlineCount">-</span> online</div>
+      <div class="gear" id="gearBtn" title="Use your own playlist">⚙</div>
+    </div>
+  </div>
+
+  <!-- HERO TEXT -->
+  <div class="hero">
+    <h1>छुक छुक एक्सप्रेस</h1>
+  </div>
+
+  <!-- MUSIC BOX -->
+  <div class="dock">
+    <div class="wheel" id="wheel"></div>
+    <div class="track-meta">
+      <div class="track-title" id="trackTitle">Chuk Chuk Express radio</div>
+      <div class="track-sub" id="trackSub">tap play to begin</div>
+    </div>
+    <button class="icon-btn" id="prevBtn">⏮</button>
+    <button class="icon-btn big" id="playBtn">▶</button>
+    <button class="icon-btn" id="nextBtn">⏭</button>
+    <div class="vol-wrap">
+      <button class="icon-btn" id="muteBtn">🔊</button>
+      <input type="range" id="volSlider" min="0" max="100" value="80">
+    </div>
+    <button class="icon-btn horn" id="hornBtn" title="Horn">📯</button>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <h3>अपनी पसंद जोड़ें</h3>
+      <p>Paste any YouTube playlist link (or a single video link) and it plays instead. Saved only in your own browser — nothing uploaded, nothing to sign in to.</p>
+      <input type="text" id="playlistInput" placeholder="https://www.youtube.com/playlist?list=... or a video link">
+      <div class="modal-msg" id="modalMsg"></div>
+      <div class="modal-actions">
+        <button class="cancel" id="modalCancel">Cancel</button>
+        <button class="save" id="modalSave">Save &amp; Play</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="yt-slot"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var DEFAULT_PLAYLIST_ID = "PLz02J5EIJa2u6xfrrUt-ySxQecSr0s-OT"; // curated public Bollywood train-journey playlist
+  var STORAGE_KEY = "chukChukSource";
+
+  function getSavedSource(){
+    try{ var raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : null; }catch(e){ return null; }
+  }
+  function saveSource(src){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(src)); }catch(e){} }
+
+  function parseYouTubeInput(text){
+    text = text.trim();
+    var listMatch = text.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+    if(listMatch){ return {type:"playlist", id:listMatch[1]}; }
+    var vidMatch = text.match(/(?:v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+    if(vidMatch){ return {type:"video", id:vidMatch[1]}; }
+    if(/^[a-zA-Z0-9_-]{11}$/.test(text)){ return {type:"video", id:text}; }
+    if(/^[a-zA-Z0-9_-]{18,}$/.test(text)){ return {type:"playlist", id:text}; }
+    return null;
+  }
+
+  var source = getSavedSource() || {type:"playlist", id:DEFAULT_PLAYLIST_ID};
+
+  // ---------- Clock ----------
+  function tickClock(){
+    var d = new Date();
+    var h = d.getHours(), m = d.getMinutes();
+    var ampm = h >= 12 ? "PM" : "AM";
+    var h12 = h % 12; if(h12 === 0) h12 = 12;
+    document.getElementById("clockPill").textContent =
+      h12 + ":" + m.toString().padStart(2,"0") + " " + ampm;
+  }
+  tickClock();
+  setInterval(tickClock, 15000);
+
+  // ============================================================
+  // REAL LIVE VISITOR COUNT (Firebase Realtime Database presence)
+  // Fill this in with YOUR project's config (see comment in <head>).
+  // Leave it empty and the badge honestly shows "-" instead of
+  // faking a number.
+  // ============================================================
+  var FIREBASE_CONFIG = {
+    // apiKey: "...",
+    // authDomain: "...",
+    // databaseURL: "https://YOUR-PROJECT-default-rtdb.firebaseio.com",
+    // projectId: "...",
+  };
+
+  function hasFirebaseConfig(cfg){
+    return cfg && cfg.databaseURL && cfg.apiKey;
+  }
+
+  if(hasFirebaseConfig(FIREBASE_CONFIG) && window.firebase){
+    try{
+      firebase.initializeApp(FIREBASE_CONFIG);
+      var db = firebase.database();
+      var onlineRef = db.ref("onlineUsers");
+      var myRef = onlineRef.push();
+
+      db.ref(".info/connected").on("value", function(snap){
+        if(snap.val() === true){
+          myRef.onDisconnect().remove();
+          myRef.set(true);
+          document.getElementById("liveDot").classList.remove("off");
+        } else {
+          document.getElementById("liveDot").classList.add("off");
+        }
+      });
+
+      onlineRef.on("value", function(snap){
+        document.getElementById("onlineCount").textContent = snap.numChildren();
+      });
+    }catch(e){
+      console.warn("Live count unavailable:", e);
+      document.getElementById("liveDot").classList.add("off");
+    }
+  } else {
+    // No Firebase project configured yet — show an honest "-", not a fake number.
+    document.getElementById("liveDot").classList.add("off");
+    document.getElementById("onlineCount").textContent = "-";
+  }
+
+  // ---------- YouTube player ----------
+  var player = null;
+  var isReady = false;
+  var isPlaying = false;
+
+  var ytTag = document.createElement("script");
+  ytTag.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(ytTag);
+
+  window.onYouTubeIframeAPIReady = function(){ createPlayer(source); };
+
+  function createPlayer(src){
+    var vars = { autoplay:0, controls:0, disablekb:1, rel:0, modestbranding:1 };
+    if(src.type === "playlist"){ vars.listType = "playlist"; vars.list = src.id; }
+    var opts = { height:"113", width:"200", playerVars: vars,
+      events: { onReady:onPlayerReady, onStateChange:onPlayerStateChange } };
+    if(src.type === "video"){ opts.videoId = src.id; }
+    if(player){ try{ player.destroy(); }catch(e){} }
+    player = new YT.Player("yt-slot", opts);
+  }
+
+  function onPlayerReady(){
+    isReady = true;
+    player.setVolume(80);
+    updateTrackInfo();
+  }
+
+  function onPlayerStateChange(e){
+    isPlaying = (e.data === YT.PlayerState.PLAYING);
+    document.getElementById("playBtn").textContent = isPlaying ? "⏸" : "▶";
+    document.getElementById("wheel").classList.toggle("spin", isPlaying);
+    if(e.data === YT.PlayerState.PLAYING || e.data === YT.PlayerState.PAUSED){ updateTrackInfo(); }
+  }
+
+  function updateTrackInfo(){
+    if(!player || !player.getVideoData) return;
+    var data = player.getVideoData();
+    document.getElementById("trackTitle").textContent = data.title || "Chuk Chuk Express radio";
+    document.getElementById("trackSub").textContent = data.author ? ("via " + data.author) : "on the line now";
+  }
+
+  // ---------- Controls ----------
+  document.getElementById("playBtn").addEventListener("click", function(){
+    if(!isReady) return;
+    if(isPlaying){ player.pauseVideo(); } else { player.playVideo(); }
+  });
+  document.getElementById("nextBtn").addEventListener("click", function(){
+    if(isReady && player.nextVideo) player.nextVideo();
+  });
+  document.getElementById("prevBtn").addEventListener("click", function(){
+    if(isReady && player.previousVideo) player.previousVideo();
+  });
+
+  var muted = false;
+  document.getElementById("muteBtn").addEventListener("click", function(){
+    if(!isReady) return;
+    muted = !muted;
+    if(muted){ player.mute(); document.getElementById("muteBtn").textContent = "🔇"; }
+    else{ player.unMute(); document.getElementById("muteBtn").textContent = "🔊"; }
+  });
+  document.getElementById("volSlider").addEventListener("input", function(e){
+    if(isReady) player.setVolume(parseInt(e.target.value,10));
+  });
+
+  // ---------- Horn (synthesized, no audio file needed) ----------
+  var audioCtx = null;
+  function playHorn(){
+    try{
+      if(!audioCtx){ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      var now = audioCtx.currentTime;
+      [185, 233].forEach(function(freq){
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.18, now + 0.06);
+        gain.gain.setValueAtTime(0.18, now + 0.55);
+        gain.gain.linearRampToValueAtTime(0, now + 0.85);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.9);
+      });
+    }catch(e){}
+  }
+  document.getElementById("hornBtn").addEventListener("click", playHorn);
+
+  // ---------- Keyboard: space to play/pause, H for horn ----------
+  document.addEventListener("keydown", function(e){
+    if(e.target.tagName === "INPUT") return;
+    if(e.code === "Space"){ e.preventDefault(); document.getElementById("playBtn").click(); }
+    if(e.code === "KeyH"){ playHorn(); }
+  });
+
+  // ---------- Settings modal ----------
+  var backdrop = document.getElementById("modalBackdrop");
+  document.getElementById("gearBtn").addEventListener("click", function(){
+    document.getElementById("playlistInput").value = "";
+    document.getElementById("modalMsg").textContent = "";
+    backdrop.classList.add("open");
+  });
+  document.getElementById("modalCancel").addEventListener("click", function(){
+    backdrop.classList.remove("open");
+  });
+  document.getElementById("modalSave").addEventListener("click", function(){
+    var val = document.getElementById("playlistInput").value;
+    var parsed = parseYouTubeInput(val);
+    if(!parsed){
+      document.getElementById("modalMsg").textContent = "Couldn't read that link — try a YouTube playlist or video URL.";
+      return;
+    }
+    saveSource(parsed);
+    backdrop.classList.remove("open");
+    document.getElementById("trackTitle").textContent = "Switching tracks…";
+    document.getElementById("trackSub").textContent = "loading your playlist";
+    isReady = false;
+    createPlayer(parsed);
+  });
+
+})();
+</script>
+</body>
+</html>
